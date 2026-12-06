@@ -2,6 +2,7 @@ import { SshClient, SshError } from "cf-socket-ssh";
 import { MyDurableObject } from "./MyDurableObject";
 import { SshRoute } from "./SshRoute";
 import { buildSshConnectOptions } from "./sshConfig";
+import { createChannelNdjsonStream } from "./streamChannelNdjson";
 
 export { MyDurableObject };
 
@@ -19,16 +20,6 @@ export default {
 
 		try {
 			switch (url.pathname) {
-				case SshRoute.Index:
-					return Response.json({
-						routes: [
-							"GET /worker?cmd=uname -a",
-							"GET /do?cmd=uname -a",
-							"POST /do/disconnect",
-							"GET /stream?cmd=uname -a",
-						],
-					});
-
 				case SshRoute.WorkerExec:
 					return await handleWorkerExec(env, command);
 
@@ -42,7 +33,7 @@ export default {
 					return await handleStreamExec(env, ctx, command);
 
 				default:
-					return Response.json({ error: "Not found" }, { status: 404 });
+					return await env.ASSETS.fetch(request);
 			}
 		} catch (error) {
 			return formatErrorResponse(error);
@@ -97,12 +88,15 @@ async function handleStreamExec(
 
 	try {
 		const channel = await client.execStream(command);
-		// Close the SSH socket once the remote process finishes streaming output.
-		ctx.waitUntil(channel.result.finally(() => client.close()));
+		const ndjsonStream = createChannelNdjsonStream(channel, () => {
+			const closing = client.close();
+			ctx.waitUntil(closing);
+			return closing;
+		});
 
-		return new Response(channel.stdout, {
+		return new Response(ndjsonStream, {
 			headers: {
-				"Content-Type": "text/plain; charset=utf-8",
+				"Content-Type": "application/x-ndjson; charset=utf-8",
 				"X-SSH-Host-Fingerprint": client.hostKey.sha256Fingerprint,
 			},
 		});

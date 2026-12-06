@@ -41,5 +41,5 @@
 			"node"
 		]
 	},
-	"exclude": ["packages"]
+	"exclude": ["packages", "web"]
 }

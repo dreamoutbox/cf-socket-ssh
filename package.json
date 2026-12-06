@@ -3,8 +3,9 @@
 	"version": "0.0.0",
 	"private": true,
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
+		"build:web": "pnpm --filter web run build",
+		"deploy": "pnpm run build:web && wrangler deploy",
+		"dev": "pnpm run build:web && wrangler dev",
 		"start": "wrangler dev",
 		"cf-typegen": "wrangler types"
 	},
