@@ -1,0 +1,7 @@
+SSH_HOST=your.vps.ip.or.hostname
+SSH_PORT=22
+SSH_USERNAME=root
+# Obtain via: ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -
+SSH_HOST_FINGERPRINT=SHA256:replace_with_server_ed25519_fingerprint
+# Unencrypted OpenSSH Ed25519 private key with literal \n line separators
+SSH_PRIVATE_KEY="-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"

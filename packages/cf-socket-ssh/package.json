@@ -1,0 +1,40 @@
+{
+  "name": "cf-socket-ssh",
+  "version": "0.1.0",
+  "description": "Zero-dependency SSH-2 client for Cloudflare Workers using cloudflare:sockets and Web Crypto API",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "cloudflare",
+    "cloudflare-workers",
+    "cloudflare-sockets",
+    "durable-objects",
+    "ssh",
+    "ssh2",
+    "ed25519",
+    "webcrypto"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:build": "tsc -p tsconfig.test.json",
+    "test": "pnpm run build && pnpm run test:build && node --test dist-test/test/*.test.js",
+    "prepublishOnly": "pnpm run build"
+  }
+}
