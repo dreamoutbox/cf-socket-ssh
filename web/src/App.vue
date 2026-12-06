@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   disconnectDurableObject,
   runSshJson,
   runSshStream,
 } from './api/sshApi'
+import ConnectionSettingsModal from './components/ConnectionSettingsModal.vue'
+import type { SshCustomConnection } from './types/SshCustomConnection'
 import { SshExecutionMode } from './types/SshExecutionMode'
 import type { SshLogEntry } from './types/SshLogEntry'
 
@@ -28,6 +30,8 @@ const QUICK_COMMANDS: readonly string[] = [
 ]
 
 const mode = ref<SshExecutionMode>(SshExecutionMode.DurableObject)
+const customConnection = ref<SshCustomConnection | null>(null)
+const isSettingsOpen = ref(false)
 const commandInput = ref('')
 const isRunning = ref(false)
 const statusNotice = ref<string | null>(null)
@@ -39,12 +43,27 @@ const promptInput = ref<HTMLInputElement | null>(null)
 
 let nextEntryId = 1
 
+const promptUser = computed(() => customConnection.value?.username || 'root')
+const promptHost = computed(() => customConnection.value?.host || 'vps')
+const connectionBadgeLabel = computed(() => {
+  const conn = customConnection.value
+  if (!conn) {
+    return 'Default SSH'
+  }
+  const user = conn.username || 'root'
+  const host = conn.host || 'default'
+  const portSuffix = conn.port && conn.port !== 22 ? `:${conn.port}` : ''
+  return `${user}@${host}${portSuffix}`
+})
+
 async function scrollAndFocus(): Promise<void> {
   await nextTick()
   if (outputContainer.value) {
     outputContainer.value.scrollTop = outputContainer.value.scrollHeight
   }
-  promptInput.value?.focus()
+  if (!isSettingsOpen.value) {
+    promptInput.value?.focus()
+  }
 }
 
 function handleConsoleClick(): void {
@@ -53,6 +72,14 @@ function handleConsoleClick(): void {
     return
   }
   promptInput.value?.focus()
+}
+
+function handleSaveConnection(nextConnection: SshCustomConnection | null): void {
+  customConnection.value = nextConnection
+  statusNotice.value = nextConnection
+    ? `SSH target updated to ${connectionBadgeLabel.value}${nextConnection.privateKey ? ' (custom key)' : ''}.`
+    : 'Reset SSH connection to Worker .dev.vars defaults.'
+  void scrollAndFocus()
 }
 
 function appendEmptyPromptLine(text = ''): void {
@@ -112,25 +139,31 @@ async function executeCommand(rawCommand?: string): Promise<void> {
   isRunning.value = true
   await scrollAndFocus()
 
+  const activeConnection = customConnection.value ?? undefined
+
   try {
     if (mode.value === SshExecutionMode.Stream) {
-      const meta = await runSshStream(command, {
-        onStdout: (chunk) => {
-          entry.stdout += chunk
-          void scrollAndFocus()
+      const meta = await runSshStream(
+        command,
+        {
+          onStdout: (chunk) => {
+            entry.stdout += chunk
+            void scrollAndFocus()
+          },
+          onStderr: (chunk) => {
+            entry.stderr += chunk
+            void scrollAndFocus()
+          },
+          onExit: (exitCode) => {
+            entry.exitCode = exitCode
+          },
         },
-        onStderr: (chunk) => {
-          entry.stderr += chunk
-          void scrollAndFocus()
-        },
-        onExit: (exitCode) => {
-          entry.exitCode = exitCode
-        },
-      })
+        activeConnection
+      )
       entry.hostKeyFingerprint = meta.hostKeyFingerprint
       entry.durationMs = meta.durationMs
     } else {
-      const result = await runSshJson(mode.value, command)
+      const result = await runSshJson(mode.value, command, activeConnection)
       entry.stdout = result.stdout
       entry.stderr = result.stderr
       entry.exitCode = result.exitCode
@@ -264,6 +297,19 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="px-2.5 py-1 text-xs font-mono rounded border transition-colors cursor-pointer"
+            :class="
+              customConnection
+                ? 'border-emerald-700 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-950'
+                : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+            "
+            @click="isSettingsOpen = true"
+          >
+            {{ connectionBadgeLabel }}
+          </button>
+
           <div class="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5">
             <button
               v-for="option in MODE_OPTIONS"
@@ -318,7 +364,7 @@ onMounted(() => {
         >
           <div class="flex items-baseline justify-between gap-4">
             <div class="break-all">
-              <span class="text-emerald-400">root@vps</span><span class="text-zinc-500">:</span><span class="text-sky-400">~</span><span class="text-zinc-400 mr-2">#</span><span class="text-zinc-100">{{ entry.command }}</span>
+              <span class="text-emerald-400">{{ promptUser }}@{{ promptHost }}</span><span class="text-zinc-500">:</span><span class="text-sky-400">~</span><span class="text-zinc-400 mr-2">#</span><span class="text-zinc-100">{{ entry.command }}</span>
             </div>
             <span
               v-if="entry.durationMs !== null || entry.exitCode !== null"
@@ -349,7 +395,7 @@ onMounted(() => {
 
         <div v-else class="flex items-center">
           <span class="shrink-0 select-none">
-            <span class="text-emerald-400">root@vps</span><span class="text-zinc-500">:</span><span class="text-sky-400">~</span><span class="text-zinc-400 mr-2">#</span>
+            <span class="text-emerald-400">{{ promptUser }}@{{ promptHost }}</span><span class="text-zinc-500">:</span><span class="text-sky-400">~</span><span class="text-zinc-400 mr-2">#</span>
           </span>
           <input
             ref="promptInput"
@@ -366,5 +412,12 @@ onMounted(() => {
         </div>
       </section>
     </main>
+
+    <ConnectionSettingsModal
+      :open="isSettingsOpen"
+      :connection="customConnection"
+      @close="isSettingsOpen = false; void scrollAndFocus()"
+      @save="handleSaveConnection"
+    />
   </div>
 </template>

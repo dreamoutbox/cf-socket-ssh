@@ -1,3 +1,4 @@
+import type { SshCustomConnection } from '../types/SshCustomConnection'
 import { SshExecutionMode } from '../types/SshExecutionMode'
 import { SshStreamEventType } from '../types/SshStreamEventType'
 
@@ -33,18 +34,23 @@ type SshNdjsonEvent =
     }
 
 /**
- * Runs an SSH command via the JSON `/worker` or `/do` endpoint.
+ * Runs an SSH command via POST JSON to `/worker` or `/do`.
  *
  * @param mode - Target execution mode (`DurableObject` or `Worker`).
- * @param command - Shell command string to execute on the remote VPS.
+ * @param command - Shell command string to execute on the remote host.
+ * @param connection - Optional custom SSH host/key overrides.
  * @returns Parsed JSON command output and timing metadata.
  */
 export async function runSshJson(
   mode: SshExecutionMode.DurableObject | SshExecutionMode.Worker,
-  command: string
+  command: string,
+  connection?: SshCustomConnection
 ): Promise<SshJsonApiResponse> {
-  const params = new URLSearchParams({ cmd: command })
-  const response = await fetch(`/${mode}?${params.toString()}`)
+  const response = await fetch(`/${mode}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command, connection }),
+  })
   const payload = (await response.json()) as Partial<SshJsonApiResponse> & {
     error?: string
   }
@@ -57,19 +63,24 @@ export async function runSshJson(
 }
 
 /**
- * Streams an SSH command's stdout, stderr, and exit metadata incrementally from `/stream`.
+ * Streams an SSH command's stdout, stderr, and exit metadata incrementally via POST `/stream`.
  *
  * @param command - Shell command string to execute.
  * @param handlers - Incremental stdout, stderr, and exit event callbacks.
+ * @param connection - Optional custom SSH host/key overrides.
  * @returns Host key fingerprint header and total elapsed duration in milliseconds.
  */
 export async function runSshStream(
   command: string,
-  handlers: SshStreamHandlers
+  handlers: SshStreamHandlers,
+  connection?: SshCustomConnection
 ): Promise<{ hostKeyFingerprint: string | null; durationMs: number }> {
   const startedAt = performance.now()
-  const params = new URLSearchParams({ cmd: command })
-  const response = await fetch(`/${SshExecutionMode.Stream}?${params.toString()}`)
+  const response = await fetch(`/${SshExecutionMode.Stream}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command, connection }),
+  })
 
   if (!response.ok) {
     const errorText = await response.text()

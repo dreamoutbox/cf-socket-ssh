@@ -1,5 +1,7 @@
 import { SshClient, SshError } from "cf-socket-ssh";
 import { MyDurableObject } from "./MyDurableObject";
+import { SshCustomConnection } from "./SshCustomConnection";
+import { SshRequestPayload } from "./SshRequestPayload";
 import { SshRoute } from "./SshRoute";
 import { buildSshConnectOptions } from "./sshConfig";
 import { createChannelNdjsonStream } from "./streamChannelNdjson";
@@ -11,26 +13,32 @@ const DEFAULT_DO_NAME = "vps-session";
 
 /**
  * Local test Worker demonstrating `cf-socket-ssh` in stateless Worker, streaming, and Durable Object modes.
+ * Supports both GET (`?cmd=...` using `.dev.vars` defaults) and POST JSON (`{ command, connection }`).
  * Do not deploy unauthenticated command execution routes to a public endpoint without authorization.
  */
 export default {
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		const url = new URL(request.url);
-		const command = url.searchParams.get("cmd") ?? DEFAULT_COMMAND;
 
 		try {
 			switch (url.pathname) {
-				case SshRoute.WorkerExec:
-					return await handleWorkerExec(env, command);
+				case SshRoute.WorkerExec: {
+					const { command, connection } = await parseExecRequest(request, url);
+					return await handleWorkerExec(env, command, connection);
+				}
 
-				case SshRoute.DurableObjectExec:
-					return await handleDurableObjectExec(env, command);
+				case SshRoute.DurableObjectExec: {
+					const { command, connection } = await parseExecRequest(request, url);
+					return await handleDurableObjectExec(env, command, connection);
+				}
 
 				case SshRoute.DurableObjectDisconnect:
 					return await handleDurableObjectDisconnect(env);
 
-				case SshRoute.StreamExec:
-					return await handleStreamExec(env, ctx, command);
+				case SshRoute.StreamExec: {
+					const { command, connection } = await parseExecRequest(request, url);
+					return await handleStreamExec(env, ctx, command, connection);
+				}
 
 				default:
 					return await env.ASSETS.fetch(request);
@@ -41,9 +49,27 @@ export default {
 	},
 } satisfies ExportedHandler<Env>;
 
-async function handleWorkerExec(env: Env, command: string): Promise<Response> {
+async function parseExecRequest(
+	request: Request,
+	url: URL
+): Promise<{ command: string; connection?: SshCustomConnection }> {
+	if (request.method === "POST") {
+		const body = (await request.json()) as SshRequestPayload;
+		const command = body.command?.trim() || DEFAULT_COMMAND;
+		return { command, connection: body.connection };
+	}
+
+	const command = url.searchParams.get("cmd") ?? DEFAULT_COMMAND;
+	return { command };
+}
+
+async function handleWorkerExec(
+	env: Env,
+	command: string,
+	connection?: SshCustomConnection
+): Promise<Response> {
 	const startedAt = Date.now();
-	const client = await SshClient.connect(buildSshConnectOptions(env));
+	const client = await SshClient.connect(buildSshConnectOptions(env, connection));
 
 	try {
 		const result = await client.exec(command);
@@ -60,11 +86,12 @@ async function handleWorkerExec(env: Env, command: string): Promise<Response> {
 
 async function handleDurableObjectExec(
 	env: Env,
-	command: string
+	command: string,
+	connection?: SshCustomConnection
 ): Promise<Response> {
 	const startedAt = Date.now();
 	const stub = env.MY_DURABLE_OBJECT.getByName(DEFAULT_DO_NAME);
-	const result = await stub.exec(command);
+	const result = await stub.exec(command, connection);
 
 	return Response.json({
 		mode: "durable-object",
@@ -82,9 +109,10 @@ async function handleDurableObjectDisconnect(env: Env): Promise<Response> {
 async function handleStreamExec(
 	env: Env,
 	ctx: ExecutionContext,
-	command: string
+	command: string,
+	connection?: SshCustomConnection
 ): Promise<Response> {
-	const client = await SshClient.connect(buildSshConnectOptions(env));
+	const client = await SshClient.connect(buildSshConnectOptions(env, connection));
 
 	try {
 		const channel = await client.execStream(command);
